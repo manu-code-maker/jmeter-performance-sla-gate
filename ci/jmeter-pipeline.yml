@@ -1,0 +1,93 @@
+name: JMeter Performance & SLA Gate Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      threads:
+        description: 'Number of Concurrent Virtual Users'
+        required: false
+        default: '50'
+      duration:
+        description: 'Test Duration (seconds)'
+        required: false
+        default: '30'
+
+jobs:
+  performance-validation:
+    name: Non-GUI Load Test & SLA Enforcement
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run SLA Evaluator Unit Tests
+        run: python tests/sla-gate.test.py
+
+      - name: Start Target Mock Microservice
+        run: |
+          node mock-server/server.js &
+          sleep 2
+          curl -s http://localhost:8080/api/health
+
+      - name: Set up Java 17 for JMeter
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Cache Apache JMeter Binary
+        id: jmeter-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/apache-jmeter-5.6.3
+          key: ${{ runner.os }}-jmeter-5.6.3
+
+      - name: Download & Install Apache JMeter 5.6.3
+        if: steps.jmeter-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo mkdir -p /opt
+          curl -sSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz" | sudo tar -xz -C /opt
+
+      - name: Add JMeter to PATH
+        run: echo "/opt/apache-jmeter-5.6.3/bin" >> $GITHUB_PATH
+
+      - name: Execute Non-GUI JMeter Load Test
+        run: |
+          mkdir -p reports
+          jmeter -n \
+            -t plans/microservices-load-test.jmx \
+            -Jhost=localhost \
+            -Jport=8080 \
+            -Jthreads=${{ github.event.inputs.threads || 50 }} \
+            -Jrampup=5 \
+            -Jduration=${{ github.event.inputs.duration || 30 }} \
+            -l reports/execution.jtl \
+            -e -o reports/html-dashboard
+
+      - name: Evaluate SLAs and Enforce Quality Gate
+        run: |
+          python scripts/sla_gate.py \
+            --jtl reports/execution.jtl \
+            --sla config/sla-thresholds.json \
+            --markdown $GITHUB_STEP_SUMMARY
+
+      - name: Archive JMeter HTML Dashboard Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-html-dashboard
+          path: reports/html-dashboard
+          retention-days: 14

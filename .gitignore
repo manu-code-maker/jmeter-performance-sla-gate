@@ -1,0 +1,38 @@
+# JMeter raw execution logs and HTML reports
+*.jtl
+*.log
+jmeter.log
+reports/
+report/
+dashboard/
+
+# Dependencies
+node_modules/
+bun.lock
+__pycache__/
+*.pyc
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Environment files
+.env*
+!*.example
+
+# Compiled binaries (prohibidos por safe-git-publishing)
+*.exe
+*.bat
+*.cmd
+*.dll
+*.elf
+*.bin
+*.pkg
+*.zip
+*.tar.gz
+*.7z
+dist/
+build/
+out/

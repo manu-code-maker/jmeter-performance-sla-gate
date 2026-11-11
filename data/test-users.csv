@@ -1,0 +1,11 @@
+username,password,customerId,preferredCurrency
+perf_user_001,P@ssw0rd2026!,CUST-1001,EUR
+perf_user_002,P@ssw0rd2026!,CUST-1002,EUR
+perf_user_003,P@ssw0rd2026!,CUST-1003,USD
+perf_user_004,P@ssw0rd2026!,CUST-1004,EUR
+perf_user_005,P@ssw0rd2026!,CUST-1005,GBP
+perf_user_006,P@ssw0rd2026!,CUST-1006,EUR
+perf_user_007,P@ssw0rd2026!,CUST-1007,USD
+perf_user_008,P@ssw0rd2026!,CUST-1008,EUR
+perf_user_009,P@ssw0rd2026!,CUST-1009,EUR
+perf_user_010,P@ssw0rd2026!,CUST-1010,EUR

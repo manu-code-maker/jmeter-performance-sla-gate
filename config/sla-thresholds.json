@@ -1,0 +1,30 @@
+{
+  "version": "1.0.0",
+  "name": "Production Microservices SLA Policy",
+  "global": {
+    "maxErrorRatePercent": 0.5,
+    "maxAvgResponseTimeMs": 250,
+    "maxP90Ms": 350,
+    "maxP95Ms": 400,
+    "maxP99Ms": 600,
+    "minThroughputRps": 20
+  },
+  "transactions": {
+    "01_HealthCheck": {
+      "maxP95Ms": 150,
+      "maxErrorRatePercent": 0.0
+    },
+    "02_AuthLogin": {
+      "maxP95Ms": 350,
+      "maxErrorRatePercent": 0.0
+    },
+    "03_GetCatalog": {
+      "maxP95Ms": 300,
+      "maxErrorRatePercent": 0.2
+    },
+    "04_CheckoutOrder": {
+      "maxP95Ms": 450,
+      "maxErrorRatePercent": 0.0
+    }
+  }
+}

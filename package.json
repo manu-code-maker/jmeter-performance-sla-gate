@@ -1,0 +1,25 @@
+{
+  "name": "jmeter-performance-sla-gate",
+  "version": "1.0.0",
+  "description": "Automated Non-GUI Apache JMeter Performance Testing Framework with Containerized Execution and Strict CI/CD SLA Quality Gating.",
+  "type": "module",
+  "scripts": {
+    "start:mock": "node mock-server/server.js",
+    "test:unit": "python tests/sla-gate.test.py",
+    "test:sla": "python scripts/sla-gate.py --jtl samples/sample-results.jtl --sla config/sla-thresholds.json",
+    "test:sla:breached": "python scripts/sla-gate.py --jtl samples/sample-breached-results.jtl --sla config/sla-thresholds.json"
+  },
+  "keywords": [
+    "jmeter",
+    "performance-testing",
+    "load-testing",
+    "sla-gate",
+    "quality-gate",
+    "ci-cd",
+    "devops",
+    "docker",
+    "qa-engineering"
+  ],
+  "author": "Manuel Morales Calderón <manumorales16@gmail.com> (https://github.com/manu-code-maker)",
+  "license": "MIT"
+}
