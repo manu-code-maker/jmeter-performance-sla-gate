@@ -34,13 +34,17 @@ jobs:
           node-version: '20'
 
       - name: Run SLA Evaluator Unit Tests
-        run: python tests/sla-gate.test.py
+        run: python tests/test_sla_gate.py
 
       - name: Start Target Mock Microservice
         run: |
           node mock-server/server.js &
-          sleep 2
-          curl -s http://localhost:8080/api/health
+          for i in $(seq 1 15); do
+            curl -fsS http://localhost:8080/api/health && exit 0
+            sleep 1
+          done
+          echo "Mock server did not become healthy" >&2
+          exit 1
 
       - name: Set up Java 17 for JMeter
         uses: actions/setup-java@v4
@@ -52,28 +56,34 @@ jobs:
         id: jmeter-cache
         uses: actions/cache@v4
         with:
-          path: /opt/apache-jmeter-5.6.3
-          key: ${{ runner.os }}-jmeter-5.6.3
+          path: ~/jmeter
+          key: ${{ runner.os }}-jmeter-5.6.3-v2
 
       - name: Download & Install Apache JMeter 5.6.3
         if: steps.jmeter-cache.outputs.cache-hit != 'true'
         run: |
-          sudo mkdir -p /opt
-          curl -sSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz" | sudo tar -xz -C /opt
+          mkdir -p ~/jmeter
+          curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz" -o /tmp/jmeter.tgz
+          curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512" -o /tmp/jmeter.tgz.sha512
+          echo "$(cut -d' ' -f1 /tmp/jmeter.tgz.sha512)  /tmp/jmeter.tgz" | sha512sum -c -
+          tar -xz -f /tmp/jmeter.tgz -C ~/jmeter --strip-components=1
 
       - name: Add JMeter to PATH
-        run: echo "/opt/apache-jmeter-5.6.3/bin" >> $GITHUB_PATH
+        run: echo "$HOME/jmeter/bin" >> "$GITHUB_PATH"
 
       - name: Execute Non-GUI JMeter Load Test
+        env:
+          THREADS: ${{ github.event.inputs.threads || '50' }}
+          DURATION: ${{ github.event.inputs.duration || '30' }}
         run: |
           mkdir -p reports
           jmeter -n \
             -t plans/microservices-load-test.jmx \
             -Jhost=localhost \
             -Jport=8080 \
-            -Jthreads=${{ github.event.inputs.threads || 50 }} \
+            -Jthreads="$THREADS" \
             -Jrampup=5 \
-            -Jduration=${{ github.event.inputs.duration || 30 }} \
+            -Jduration="$DURATION" \
             -l reports/execution.jtl \
             -e -o reports/html-dashboard
 
@@ -82,7 +92,7 @@ jobs:
           python scripts/sla_gate.py \
             --jtl reports/execution.jtl \
             --sla config/sla-thresholds.json \
-            --markdown $GITHUB_STEP_SUMMARY
+            --markdown "$GITHUB_STEP_SUMMARY"
 
       - name: Archive JMeter HTML Dashboard Report
         if: always()

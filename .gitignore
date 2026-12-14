@@ -36,3 +36,7 @@ Thumbs.db
 dist/
 build/
 out/
+
+
+# Sample logs used by the unit tests and README examples
+!samples/*.jtl
