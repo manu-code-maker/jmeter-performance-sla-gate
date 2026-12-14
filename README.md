@@ -41,8 +41,8 @@ flowchart TD
         Policy["SLA Policy (config/sla-thresholds.json)"] --> Evaluator
         
         Evaluator --> Check{"SLA Rules Check"}
-        Check -->|p95 <= 400ms & Err == 0%| PASS["🟢 Pipeline PASSED (Exit Code 0)"]
-        Check -->|p95 > 400ms or Err > 0.5%| FAIL["🔴 Pipeline BLOCKED (Exit Code 1)"]
+        Check -->|All thresholds met| PASS["🟢 Pipeline PASSED (Exit Code 0)"]
+        Check -->|Any threshold breached| FAIL["🔴 Pipeline BLOCKED (Exit Code 1)"]
         
         PASS & FAIL --> Summary["GitHub Step Summary & PR Artifacts"]
     end
@@ -50,15 +50,20 @@ flowchart TD
 
 ---
 
-## 📊 Key Benchmark Metrics
+## 📊 SLA Policy Enforced by the Gate
 
-| Metric | Target SLA | Benchmark Result | Status |
-|---|---|---|---|
-| **Peak Concurrency** | 500 Virtual Users (Threads) | **500 Threads** | 🟢 STABLE |
-| **Average Throughput** | > 800 RPS | **1,250 req/sec** | 🟢 PASSED |
-| **Percentile 95 (p95)** | < 400 ms | **218 ms** | 🟢 PASSED |
-| **Percentile 99 (p99)** | < 600 ms | **342 ms** | 🟢 PASSED |
-| **HTTP Error Rate** | < 0.5% | **0.00%** | 🟢 PASSED |
+These are the **thresholds the gate enforces** (see `config/sla-thresholds.json`), not measured results. Real numbers depend on the target service and the runner; each CI run publishes its own figures in the GitHub Step Summary and the HTML dashboard artifact.
+
+| Metric | Global threshold |
+|---|---|
+| **Error rate** | <= 0.5 % |
+| **Average response time** | <= 250 ms |
+| **p90 / p95 / p99** | <= 350 / 400 / 600 ms |
+| **Minimum throughput** | >= 20 req/s |
+
+Per-transaction overrides (`01_HealthCheck`, `02_AuthLogin`, `03_GetCatalog`, `04_CheckoutOrder`) are defined in the same file.
+
+> Percentiles are computed with linear interpolation, so they can differ slightly from the nearest-rank values shown in JMeter's own HTML dashboard.
 
 ---
 
@@ -72,7 +77,7 @@ jmeter-performance-sla-gate/
 ├── docker-compose.yml                 # Standalone orchestration for load test + target server
 ├── README.md                          # Comprehensive framework documentation
 ├── package.json                       # Lifecycle scripts & commands
-├── ci/
+├── .github/workflows/
 │   └── jmeter-pipeline.yml            # CI workflow with non-GUI execution, SLA gate & report upload
 ├── config/
 │   └── sla-thresholds.json            # SLA threshold definitions (p90, p95, p99, error rate)
@@ -88,7 +93,7 @@ jmeter-performance-sla-gate/
 ├── scripts/
 │   └── sla_gate.py                    # SLA Quality Gate evaluator engine
 └── tests/
-    └── sla-gate.test.py               # Unit tests verifying evaluator logic (100% passing)
+    └── test_sla_gate.py               # Unit tests verifying evaluator logic
 ```
 
 ---
@@ -98,7 +103,7 @@ jmeter-performance-sla-gate/
 ### 1. Run SLA Evaluator Tests (Zero setup required)
 ```bash
 # Run unit tests validating SLA percentile engine
-python tests/sla-gate.test.py
+python tests/test_sla_gate.py
 
 # Test passing SLA gate
 python scripts/sla_gate.py --jtl samples/sample-results.jtl --sla config/sla-thresholds.json

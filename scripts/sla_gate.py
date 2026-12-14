@@ -248,6 +248,10 @@ def generate_markdown_summary(transactions: Dict[str, JtlMetrics], breaches: Lis
         f.write("\n".join(md) + "\n")
 
 def main():
+    # Emoji/ANSI output must not crash on legacy consoles (e.g. cp1252 on Windows)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Evaluate JMeter JTL results against SLA rules.")
     parser.add_argument("--jtl", required=True, help="Path to JMeter results JTL file")
     parser.add_argument("--sla", required=True, help="Path to SLA thresholds JSON configuration")

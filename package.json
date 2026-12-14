@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "start:mock": "node mock-server/server.js",
-    "test:unit": "python tests/sla-gate.test.py",
-    "test:sla": "python scripts/sla-gate.py --jtl samples/sample-results.jtl --sla config/sla-thresholds.json",
-    "test:sla:breached": "python scripts/sla-gate.py --jtl samples/sample-breached-results.jtl --sla config/sla-thresholds.json"
+    "test:unit": "python tests/test_sla_gate.py",
+    "test:sla": "python scripts/sla_gate.py --jtl samples/sample-results.jtl --sla config/sla-thresholds.json",
+    "test:sla:breached": "python scripts/sla_gate.py --jtl samples/sample-breached-results.jtl --sla config/sla-thresholds.json"
   },
   "keywords": [
     "jmeter",
