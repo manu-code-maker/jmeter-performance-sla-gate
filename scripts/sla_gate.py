@@ -89,37 +89,80 @@ class JtlMetrics:
             duration_sec = 1.0
         return round(self.total_samples / duration_sec, 2)
 
+class JtlFormatError(Exception):
+    """The results file or the SLA policy cannot be trusted (gate must fail closed)."""
+
+REQUIRED_COLUMNS = ("label", "elapsed", "success", "timeStamp")
+
+# policy key -> (metric label, value getter, comparison, unit)
+RULES = {
+    "maxErrorRatePercent": ("Error Rate", lambda m: m.error_rate, "max", "%"),
+    "maxAvgResponseTimeMs": ("Avg Response Time", lambda m: m.avg_response_time, "max", " ms"),
+    "maxP90Ms": ("Percentile 90", lambda m: m.p90, "max", " ms"),
+    "maxP95Ms": ("Percentile 95", lambda m: m.p95, "max", " ms"),
+    "maxP99Ms": ("Percentile 99", lambda m: m.p99, "max", " ms"),
+    "minThroughputRps": ("Throughput", lambda m: m.throughput_rps, "min", " RPS"),
+}
+
 def parse_jtl(jtl_path: str) -> Dict[str, JtlMetrics]:
+    """Parse a CSV .jtl file. Rows that cannot be parsed are counted, never silently dropped."""
     if not os.path.exists(jtl_path):
         raise FileNotFoundError(f"JTL log file not found: {jtl_path}")
 
     global_metrics = JtlMetrics("TOTAL")
+    global_metrics.malformed_rows = 0
     transactions: Dict[str, JtlMetrics] = {}
 
-    with open(jtl_path, mode='r', encoding='utf-8', errors='replace') as f:
+    with open(jtl_path, mode='r', encoding='utf-8', errors='replace', newline='') as f:
         reader = csv.DictReader(f)
+        missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise JtlFormatError(
+                f"JTL file is missing required column(s): {', '.join(missing)}. "
+                "Run JMeter with CSV output including label, elapsed, success and timeStamp."
+            )
         for row in reader:
             try:
-                label = row.get('label', 'Unknown').strip()
-                elapsed = float(row.get('elapsed', 0))
-                success_val = row.get('success', 'true').strip().lower()
-                success = success_val in ['true', '1']
-                timestamp = int(row.get('timeStamp', 0))
-
-                global_metrics.add_sample(elapsed, success, timestamp)
-
-                if label not in transactions:
-                    transactions[label] = JtlMetrics(label)
-                transactions[label].add_sample(elapsed, success, timestamp)
-            except (ValueError, KeyError):
+                label = (row['label'] or '').strip()
+                if not label:
+                    raise ValueError("empty label")
+                elapsed = float(row['elapsed'])
+                success_val = (row['success'] or '').strip().lower()
+                if success_val not in ('true', 'false', '1', '0'):
+                    raise ValueError("invalid success flag")
+                success = success_val in ('true', '1')
+                timestamp = int(row['timeStamp'])
+            except (ValueError, TypeError, AttributeError):
+                global_metrics.malformed_rows += 1
                 continue
+
+            global_metrics.add_sample(elapsed, success, timestamp)
+            if label not in transactions:
+                transactions[label] = JtlMetrics(label)
+            transactions[label].add_sample(elapsed, success, timestamp)
 
     transactions["TOTAL"] = global_metrics
     return transactions
 
+def _check_rules(target: str, metrics: JtlMetrics, rules: Dict[str, Any], breaches: List[Dict[str, Any]]):
+    for key, limit in rules.items():
+        if key not in RULES:
+            raise JtlFormatError(f"Unknown SLA rule '{key}' for '{target}'. Valid rules: {', '.join(RULES)}")
+        label, getter, mode, unit = RULES[key]
+        actual = getter(metrics)
+        violated = actual > limit if mode == "max" else actual < limit
+        if violated:
+            breaches.append({
+                "target": target,
+                "metric": label,
+                "actual": f"{actual}{unit}".replace(" %", "%"),
+                "threshold": f"{'<=' if mode == 'max' else '>='} {limit}{unit}".replace(" %", "%"),
+                "message": f"{'Global' if target == 'TOTAL' else repr(target)} {label.lower()} threshold breached."
+            })
+
 def evaluate_sla(transactions: Dict[str, JtlMetrics], sla_policy: Dict[str, Any]) -> List[Dict[str, Any]]:
-    breaches = []
-    global_sla = sla_policy.get("global", {})
+    """Return every SLA breach. Anything that prevents a trustworthy verdict is also a breach."""
+    breaches: List[Dict[str, Any]] = []
     total_metrics = transactions.get("TOTAL")
 
     if not total_metrics or total_metrics.total_samples == 0:
@@ -132,55 +175,29 @@ def evaluate_sla(transactions: Dict[str, JtlMetrics], sla_policy: Dict[str, Any]
         })
         return breaches
 
-    # Evaluate Global SLAs
-    if "maxErrorRatePercent" in global_sla and total_metrics.error_rate > global_sla["maxErrorRatePercent"]:
+    malformed = getattr(total_metrics, "malformed_rows", 0)
+    if malformed:
         breaches.append({
             "target": "TOTAL",
-            "metric": "Error Rate",
-            "actual": f"{total_metrics.error_rate}%",
-            "threshold": f"<= {global_sla['maxErrorRatePercent']}%",
-            "message": "Global error rate threshold breached."
+            "metric": "Malformed rows",
+            "actual": malformed,
+            "threshold": "0",
+            "message": "Execution log contains rows that could not be parsed; results are not trustworthy."
         })
 
-    if "maxP95Ms" in global_sla and total_metrics.p95 > global_sla["maxP95Ms"]:
-        breaches.append({
-            "target": "TOTAL",
-            "metric": "Percentile 95",
-            "actual": f"{total_metrics.p95} ms",
-            "threshold": f"<= {global_sla['maxP95Ms']} ms",
-            "message": "Global p95 latency threshold breached."
-        })
+    _check_rules("TOTAL", total_metrics, sla_policy.get("global", {}), breaches)
 
-    if "maxP99Ms" in global_sla and total_metrics.p99 > global_sla["maxP99Ms"]:
-        breaches.append({
-            "target": "TOTAL",
-            "metric": "Percentile 99",
-            "actual": f"{total_metrics.p99} ms",
-            "threshold": f"<= {global_sla['maxP99Ms']} ms",
-            "message": "Global p99 latency threshold breached."
-        })
-
-    # Evaluate Per-Transaction SLAs
-    tx_sla_map = sla_policy.get("transactions", {})
-    for tx_name, rules in tx_sla_map.items():
-        if tx_name in transactions:
-            tx = transactions[tx_name]
-            if "maxP95Ms" in rules and tx.p95 > rules["maxP95Ms"]:
-                breaches.append({
-                    "target": tx_name,
-                    "metric": "p95 Latency",
-                    "actual": f"{tx.p95} ms",
-                    "threshold": f"<= {rules['maxP95Ms']} ms",
-                    "message": f"Transaction '{tx_name}' p95 latency breached."
-                })
-            if "maxErrorRatePercent" in rules and tx.error_rate > rules["maxErrorRatePercent"]:
-                breaches.append({
-                    "target": tx_name,
-                    "metric": "Error Rate",
-                    "actual": f"{tx.error_rate}%",
-                    "threshold": f"<= {rules['maxErrorRatePercent']}%",
-                    "message": f"Transaction '{tx_name}' error rate breached."
-                })
+    for tx_name, rules in sla_policy.get("transactions", {}).items():
+        if tx_name not in transactions:
+            breaches.append({
+                "target": tx_name,
+                "metric": "Samples",
+                "actual": 0,
+                "threshold": "> 0",
+                "message": f"Transaction '{tx_name}' has an SLA but produced no samples."
+            })
+            continue
+        _check_rules(tx_name, transactions[tx_name], rules, breaches)
 
     return breaches
 
@@ -258,11 +275,15 @@ def main():
     parser.add_argument("--markdown", help="Optional path to output GitHub Step Summary markdown")
     args = parser.parse_args()
 
-    with open(args.sla, 'r', encoding='utf-8') as f:
-        sla_policy = json.load(f)
-
-    transactions = parse_jtl(args.jtl)
-    breaches = evaluate_sla(transactions, sla_policy)
+    try:
+        with open(args.sla, 'r', encoding='utf-8') as f:
+            sla_policy = json.load(f)
+        transactions = parse_jtl(args.jtl)
+        breaches = evaluate_sla(transactions, sla_policy)
+    except (FileNotFoundError, json.JSONDecodeError, JtlFormatError) as exc:
+        # Exit code 2 = the gate could not produce a verdict (never treated as a pass)
+        print(f"{BOLD}{RED}GATE ERROR: {exc}{RESET}", file=sys.stderr)
+        sys.exit(2)
     print_summary_table(transactions, breaches)
 
     if args.markdown:

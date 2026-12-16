@@ -65,6 +65,16 @@ Per-transaction overrides (`01_HealthCheck`, `02_AuthLogin`, `03_GetCatalog`, `0
 
 > Percentiles are computed with linear interpolation, so they can differ slightly from the nearest-rank values shown in JMeter's own HTML dashboard.
 
+### Exit codes (the gate fails closed)
+
+| Code | Meaning |
+|---|---|
+| `0` | Every configured threshold is met |
+| `1` | At least one SLA breach, **or** the results cannot be trusted: no samples, malformed rows, or a transaction with an SLA that produced no samples |
+| `2` | The gate could not run: missing file, invalid JSON, missing JTL columns, or an unknown rule key in the policy (e.g. a typo such as `maxP95`) |
+
+A pipeline must treat any non-zero code as a failed gate.
+
 ---
 
 ## 📂 Project Structure
